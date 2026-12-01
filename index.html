@@ -1,0 +1,145 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Auto Cable Tray Sizing</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#eef1f3;--panel:#fff;--fg:#17232b;--mute:#586973;--line:#cfd8de;--acc:#0b6e8f;--ok:#17703f;--okbg:#e0f2e7;--bad:#b3261e;--badbg:#fbe3e1;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10171c;--panel:#18222a;--fg:#e5edf1;--mute:#9aabb5;--line:#2e3c46;--acc:#4fb6d8;--ok:#6fd69b;--okbg:#13321f;--bad:#ff8a80;--badbg:#401c1a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10171c;--panel:#18222a;--fg:#e5edf1;--mute:#9aabb5;--line:#2e3c46;--acc:#4fb6d8;--ok:#6fd69b;--okbg:#13321f;--bad:#ff8a80;--badbg:#401c1a;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1050px;margin:auto;padding:20px 16px;display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font-size:26px}h2{margin:0;font-size:17px}.m{color:var(--mute);font-size:13px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--mute)}
+input,select,textarea,button{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:6px 8px;min-width:0}
+input,select,textarea{width:100%}button{cursor:pointer;color:var(--acc);border-color:var(--acc);background:transparent;font-weight:600;width:auto}
+button.x{color:var(--mute);border-color:var(--line);padding:3px 8px}
+.w{overflow:auto;max-height:340px;border:1px solid var(--line);border-radius:5px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{position:sticky;top:0;background:var(--panel)}td input,td select{padding:4px 6px}
+tr.sel{background:var(--okbg)}tr[data-v]{cursor:pointer}
+.ok{color:var(--ok);font-weight:700}.bad{color:var(--bad);font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#iss{background:var(--badbg);color:var(--bad);border-radius:6px;padding:8px 12px;white-space:pre-line}
+svg{width:100%;max-height:420px}svg text{fill:var(--mute);font:12px system-ui}
+.lg i{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 4px 0 10px;vertical-align:-1px}
+</style></head><body><main>
+<header><h1>Auto Cable Tray Sizing</h1><p class="m">Define tray segments (each flows toward the control room), attach cable sources (JBs and direct runs), and the tool picks the smallest standard tray for every segment and packs the cables. Everything is editable. The loaded values are examples from the plant sketch, so replace them.</p></header>
+
+<section><h2>1. Tray rules and standard sizes</h2><div class="g">
+<label>Fill limit (%)<input id="lim" type="number" min="1" max="100"></label>
+<label>Spare for future cables (%)<input id="sp" type="number" min="0"></label></div>
+<label>Available tray sizes, width x height in mm, one per line (edit freely)<textarea id="sz" rows="5"></textarea></label>
+<div class="row"><label>Upload vendor sizes (.xlsx/.csv, two columns: width, height)<input id="upz" type="file" accept=".xlsx,.csv"></label></div></section>
+
+<section><h2>2. Cable types and outer diameter (mm)</h2><p class="m">P = pair, T = triad, C = core. Take the OD from the vendor datasheet. Add your own types if needed.</p>
+<div class="w"><table><tbody id="tt"></tbody></table></div><div class="row"><button id="at">+ Add cable type</button></div></section>
+
+<section><h2>3. Tray segments</h2><p class="m">Each segment feeds the one selected in "Next". Cables from a source travel through every segment down the chain to the control room. Pick a size in Override only to force a size.</p>
+<div class="w"><table><thead><tr><th>Segment</th><th>Next</th><th></th></tr></thead><tbody id="tg"></tbody></table></div><div class="row"><button id="as">+ Add segment</button></div></section>
+
+<section><h2>4. Cable sources (cable routing)</h2><p class="m">One line per cable type per source. Upload a routing file with sheets or columns: Segment + Next, and Source + Segment + Type + Qty.</p>
+<div class="row"><label>Upload routing (.xlsx/.csv)<input id="up" type="file" accept=".xlsx,.csv"></label><label>On upload<select id="md"><option value="r">Replace current</option><option value="a">Add to current</option></select></label></div>
+<span class="m" id="um"></span>
+<div class="w"><table><thead><tr><th>Source</th><th>Starts on segment</th><th>Type</th><th>Qty</th><th></th></tr></thead><tbody id="sr"></tbody></table></div>
+<div class="row"><button id="ar">+ Add cable line</button><button id="cl" class="x">Clear all lines</button></div></section>
+
+<div id="iss" hidden></div>
+<section><h2>5. Result: tray size per segment</h2><p class="m">Click a row to see its cross-section.</p>
+<div class="w" style="max-height:none"><table><thead><tr><th>Segment</th><th>Route to control room</th><th>Cables</th><th>Cable area mm²</th><th>Selected tray</th><th>Override</th><th>Fill %</th><th>Status</th></tr></thead><tbody id="rs"></tbody></table></div>
+<h2 id="vt"></h2><div class="lg m" id="lg"></div><svg id="sv" role="img" aria-label="Tray cross-section"></svg><p class="m" id="vn"></p></section>
+</main>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const COL={P:'#2a78d6',T:'#d97a00',C:'#1f9d78'},col=t=>COL[String(t).slice(-1)]||'#888';
+let sizes=[];for(const h of[50,75,100,150])for(const w of[100,150,200,300,450,600,750,900])sizes.push(w+'x'+h);
+let S={lim:50,sp:20,sz:sizes.join('\n'),view:'',
+types:[['6P',14],['12P',18],['24P',25],['4C',10],['12C',14],['24C',20],['6T',15],['12T',21],['24T',29]].map(a=>({k:a[0],od:a[1]})),
+segs:[['BOT','EASTLO'],['EASTLO','EASTUP'],['EASTUP',''],['MID','EASTUP'],['SW','DOWN'],['DOWN','MID'],['TOP','']].map(a=>({id:a[0],next:a[1],ov:''})),
+src:[['JB-11','SW','24P',1],['JB-11','SW','12T',1],['DR-07','SW','4C',2],['JB-10','DOWN','24P',2],['JB-10','DOWN','12T',1],['JB-06','MID','12P',2],['JB-07','MID','24P',1],['JB-08','MID','12T',2],['DR-04','MID','6P',1],['JB-01','TOP','24P',2],['JB-02','TOP','24P',1],['JB-03','TOP','12T',1],['JB-04','TOP','12P',2],['JB-05','TOP','24C',1],['DR-01','EASTUP','4C',3],['DR-02','EASTUP','12C',1],['DR-03','EASTLO','6T',2],['DR-05','EASTLO','12C',2],['JB-12','BOT','24P',2],['JB-13','BOT','24T',1],['JB-14','BOT','24P',1],['JB-15','BOT','12P',2]].map(a=>({s:a[0],seg:a[1],t:a[2],q:a[3]}))};
+try{const d=JSON.parse(localStorage.getItem('autotray'));if(d&&d.segs)S=d}catch(_){}
+const save=()=>{try{localStorage.setItem('autotray',JSON.stringify(S))}catch(_){}};
+const parseSizes=()=>[...S.sz.matchAll(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/gi)].map(m=>[+m[1],+m[2]]).sort((a,b)=>a[0]*a[1]-b[0]*b[1]||a[0]-b[0]);
+function pack(W,H,list){ // list sorted by OD desc; fills rows from the bottom
+  const it=[];let x=0,y=0,rh=list.length?list[0].od:0,fits=true;
+  for(const c of list){if(x+c.od>W){y+=rh;x=0;rh=c.od}if(c.od>W||y+rh>H){fits=false;break}it.push({x:x+c.od/2,y:y+c.od/2,od:c.od,t:c.t});x+=c.od}
+  return{fits,it}}
+let R=[];
+function calc(){
+  const od=Object.fromEntries(S.types.map(t=>[t.k,+t.od||0])),ids=S.segs.map(s=>s.id),SZ=parseSizes(),iss=[];
+  const chain=id=>{const o=[],seen=new Set();let c=id;while(c&&!seen.has(c)&&ids.includes(c)){seen.add(c);o.push(c);c=S.segs.find(s=>s.id===c).next}return o};
+  const per={};ids.forEach(i=>per[i]={});
+  if(new Set(ids).size<ids.length)iss.push('Segment names must be unique.');
+  if(!SZ.length)iss.push('No valid tray sizes. Enter lines like 300x100.');
+  S.segs.forEach(s=>{if(chain(s.id).length&&s.next&&chain(s.id).length<ids.length&&chain(s.next).includes(s.id))iss.push('Segment loop: '+s.id)});
+  S.src.forEach((r,i)=>{if(!(+r.q>0))return;
+    if(!ids.includes(r.seg)){iss.push(`Line ${i+1} (${r.s||'no name'}): segment "${r.seg}" does not exist.`);return}
+    if(!od[r.t]){iss.push(`Line ${i+1}: type ${r.t} has no OD set.`);return}
+    chain(r.seg).forEach(sg=>per[sg][r.t]=(per[sg][r.t]||0)+(+r.q))});
+  R=S.segs.map(s=>{
+    const list=[];let n=0;for(const t in per[s.id])for(let k=0;k<Math.min(per[s.id][t],2000);k++){list.push({t,od:od[t]});n++}
+    list.sort((a,b)=>b.od-a.od);const area=list.reduce((a,c)=>a+Math.PI*c.od*c.od/4,0),need=area*(1+S.sp/100);
+    let size=null,p=null;const test=([W,H])=>{const q=pack(W,H,list);return need<=S.lim/100*W*H&&q.fits?q:null};
+    const forced=SZ.find(z=>z.join('x')===s.ov);
+    if(forced){size=forced;p=pack(forced[0],forced[1],list)}
+    else if(n)for(const z of SZ){const q=test(z);if(q){size=z;p=q;break}}
+    let ok=!!size,why=ok?'OK':'Too big: use two trays';
+    if(!n){ok=true;why='No cables'}
+    else if(forced&&!test(forced)){ok=false;why='Override exceeds limit'}
+    if(!size&&n&&SZ.length){size=SZ[SZ.length-1];p=pack(size[0],size[1],list)}
+    return{id:s.id,route:chain(s.id).join(' → '),n,area,size,p,fill:size?area/(size[0]*size[1])*100:0,ok,why,cnt:per[s.id]}});
+  const iel=$('iss');iel.hidden=!iss.length;iel.textContent=[...new Set(iss)].join('\n');
+  if(!ids.includes(S.view))S.view=ids[0]||'';
+  paintR();save()}
+function paintR(){
+  $('rs').innerHTML=R.map((r,i)=>`<tr data-v="${esc(r.id)}" class="${r.id===S.view?'sel':''}"><td><b>${esc(r.id)}</b></td><td>${esc(r.route)}</td><td>${r.n}</td><td>${r.area.toFixed(0)}</td><td><b>${r.n&&r.size?r.size.join(' x ')+' mm':'-'}</b></td>
+  <td><select data-t="ovr" data-i="${i}"><option value="">Auto</option>${parseSizes().map(z=>z.join('x')).map(z=>`<option ${z===S.segs[i].ov?'selected':''}>${z}</option>`).join('')}</select></td><td>${r.n?r.fill.toFixed(1):'-'}</td><td class="${r.ok?'ok':'bad'}">${r.why}</td></tr>`).join('');
+  const r=R.find(x=>x.id===S.view);if(!r||!r.size||!r.n){$('vt').textContent=r?`${r.id}: no cables`:'';$('sv').innerHTML='';$('lg').innerHTML='';$('vn').textContent='';return}
+  const[W,H]=r.size,pad=16;
+  $('vt').textContent=`${r.id}: ${W} x ${H} mm tray, ${r.n} cables, ${r.fill.toFixed(1)}% filled (limit ${S.lim}%)`;
+  $('sv').setAttribute('viewBox',`${-pad} ${-pad} ${W+2*pad} ${H+2*pad+14}`);
+  $('sv').innerHTML=`<path d="M0 0V${H}M${W} 0V${H}M0 ${H}H${W}" stroke="#7d8d97" stroke-width="4" fill="none" transform="translate(0,0)"/>`.replace('M0 0V'+H+'M'+W+' 0V'+H+'M0 '+H+'H'+W,`M0 0V${H}H${W}V0`)
+   +r.p.it.map(c=>`<circle cx="${c.x}" cy="${H-c.y}" r="${c.od/2-.4}" fill="${col(c.t)}" opacity=".85"/>`).join('')+`<text x="${W/2}" y="${H+pad+8}" text-anchor="middle">${W} mm</text>`;
+  const k=Object.keys(r.cnt);$('lg').innerHTML=k.map(t=>`<i style="background:${col(t)}"></i>${esc(t)} x ${r.cnt[t]}`).join(' ');
+  $('vn').textContent=r.p.fits?'Cables are packed in rows from the bottom, largest first.':'Cables do not fit this tray in the layout shown.'}
+function tables(){
+  $('tt').innerHTML=S.types.map((t,i)=>`<tr><td><input data-t="types" data-f="k" data-i="${i}" value="${esc(t.k)}" style="width:90px"></td><td><input type="number" min="0" step="any" data-t="types" data-f="od" data-i="${i}" value="${t.od}" style="width:90px"> mm</td><td><button class="x" data-d="types" data-i="${i}">✕</button></td></tr>`).join('');
+  const so=(v,fn)=>`<option value="">- control room -</option>`+S.segs.map(s=>fn(s.id)).join('');
+  $('tg').innerHTML=S.segs.map((s,i)=>`<tr><td><input data-t="segs" data-f="id" data-i="${i}" value="${esc(s.id)}" style="width:130px"></td><td><select data-t="segs" data-f="next" data-i="${i}"><option value="">- control room -</option>${S.segs.filter((_,j)=>j!==i).map(o=>`<option ${o.id===s.next?'selected':''}>${esc(o.id)}</option>`).join('')}</select></td><td><button class="x" data-d="segs" data-i="${i}">✕</button></td></tr>`).join('');
+  $('sr').innerHTML=S.src.map((r,i)=>`<tr><td><input data-t="src" data-f="s" data-i="${i}" value="${esc(r.s)}" style="width:110px"></td>
+  <td><select data-t="src" data-f="seg" data-i="${i}">${S.segs.some(s=>s.id===r.seg)?'':`<option selected value="${esc(r.seg)}">${esc(r.seg||'?')}</option>`}${S.segs.map(s=>`<option ${s.id===r.seg?'selected':''}>${esc(s.id)}</option>`).join('')}</select></td>
+  <td><select data-t="src" data-f="t" data-i="${i}">${S.types.some(t=>t.k===r.t)?'':`<option selected>${esc(r.t)}</option>`}${S.types.map(t=>`<option ${t.k===r.t?'selected':''}>${esc(t.k)}</option>`).join('')}</select></td>
+  <td><input type="number" min="0" data-t="src" data-f="q" data-i="${i}" value="${r.q}" style="width:70px"></td><td><button class="x" data-d="src" data-i="${i}">✕</button></td></tr>`).join('');
+  $('lim').value=S.lim;$('sp').value=S.sp;$('sz').value=S.sz;calc()}
+function onEdit(e){const d=e.target.dataset;if(!d.t)return;const v=e.target.value;
+  if(d.t==='ovr'){S.segs[d.i].ov=v;calc();return}
+  const o=S[d.t][d.i];if(d.f==='id'||(d.t==='types'&&d.f==='k')){if(e.type!=='change')return;
+    const old=o[d.f==='id'?'id':'k'];if(d.f==='id'){S.segs.forEach(s=>{if(s.next===old)s.next=v});S.src.forEach(r=>{if(r.seg===old)r.seg=v});o.id=v}else{S.src.forEach(r=>{if(r.t===old)r.t=v});o.k=v}tables();return}
+  o[d.f]=(d.f==='od'||d.f==='q')?+v:v;calc()}
+document.addEventListener('input',onEdit);document.addEventListener('change',e=>{if(e.target.dataset.f==='id'||e.target.dataset.f==='k')onEdit(e)});
+document.addEventListener('click',e=>{const t=e.target,d=t.dataset;
+  if(d.d){S[d.d].splice(+d.i,1);tables()}
+  const tr=t.closest('tr[data-v]');if(tr&&t.tagName!=='SELECT'&&t.tagName!=='OPTION'){S.view=tr.dataset.v;paintR()}});
+$('lim').oninput=e=>{S.lim=+e.target.value||50;calc()};$('sp').oninput=e=>{S.sp=+e.target.value||0;calc()};
+$('sz').oninput=e=>{S.sz=e.target.value;calc();tables()};
+$('at').onclick=()=>{S.types.push({k:'NEW',od:10});tables()};
+$('as').onclick=()=>{S.segs.push({id:'SEG-'+(S.segs.length+1),next:'',ov:''});tables()};
+$('ar').onclick=()=>{S.src.push({s:'',seg:(S.segs[0]||{}).id||'',t:(S.types[0]||{}).k||'',q:1});tables()};
+$('cl').onclick=()=>{S.src=[];tables()};
+async function readWB(f){if(typeof XLSX==='undefined')throw new Error('Excel reader could not load. Check your connection.');return XLSX.read(await f.arrayBuffer())}
+$('upz').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const wb=await readWB(f);
+  const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1});
+  const t=rows.filter(r=>+r[0]>0&&+r[1]>0).map(r=>r[0]+'x'+r[1]).join('\n');
+  if(!t)throw new Error('No width/height pairs found.');S.sz=t;tables()}catch(x){alert(x.message)}e.target.value=''};
+$('up').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const wb=await readWB(f),sg=[],sr=[];
+  wb.SheetNames.forEach(n=>XLSX.utils.sheet_to_json(wb.Sheets[n],{defval:''}).forEach(r=>{const g={};for(const k in r)g[k.toLowerCase().trim()]=r[k];
+    if('next' in g&&'segment' in g)sg.push({id:String(g.segment).trim(),next:String(g.next).trim(),ov:''});
+    else if('type' in g&&'qty' in g&&g.type!=='')sr.push({s:String(g.source||'').trim(),seg:String(g.segment||'').trim(),t:String(g.type).trim().toUpperCase(),q:+g.qty||0})}));
+  if(!sg.length&&!sr.length)throw new Error('No rows found. Use headers Segment, Next and Source, Segment, Type, Qty.');
+  const add=$('md').value==='a';
+  if(sg.length)S.segs=add?S.segs.concat(sg.filter(x=>!S.segs.some(s=>s.id===x.id))):sg;
+  if(sr.length)S.src=add?S.src.concat(sr):sr;
+  sr.forEach(r=>{if(!S.types.some(t=>t.k===r.t))S.types.push({k:r.t,od:0})});
+  $('um').textContent=`Loaded ${sg.length} segment(s) and ${sr.length} cable line(s). New cable types need an OD in section 2.`;tables()}catch(x){$('um').textContent=x.message}e.target.value=''};
+tables();
+</script></body></html>
